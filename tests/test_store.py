@@ -173,3 +173,32 @@ def test_fleet_snapshot_counts_recent_alerts(proc):
     proc.fleet_snapshot()
     proc.db.commit()
     assert _rows(proc, "SELECT alerts_last_5min FROM fleet_stats")[0][0] == 1
+
+
+def _insert_alert_at(proc, device_id, ts):
+    proc.db.execute(
+        "INSERT INTO alerts(ts, device_id, kind, message) VALUES (?, ?, ?, ?)",
+        (ts.isoformat(), device_id, "zscore", "spike"))
+    proc.db.commit()
+
+
+def test_fleet_snapshot_ignores_alerts_older_than_five_minutes(proc):
+    # Regression: ISO timestamps compared against SQLite's datetime('now')
+    # string counted every alert from earlier today as recent.
+    from datetime import timedelta
+    now = datetime.now(timezone.utc)
+    _insert_alert_at(proc, "kitchen-plug", now - timedelta(hours=3))
+    _insert_alert_at(proc, "washer-plug", now - timedelta(minutes=6))
+    proc.fleet_snapshot()
+    proc.db.commit()
+    assert _rows(proc, "SELECT alerts_last_5min FROM fleet_stats")[0][0] == 0
+
+
+def test_fleet_snapshot_counts_only_alerts_inside_window(proc):
+    from datetime import timedelta
+    now = datetime.now(timezone.utc)
+    _insert_alert_at(proc, "kitchen-plug", now - timedelta(hours=3))
+    _insert_alert_at(proc, "washer-plug", now - timedelta(minutes=1))
+    proc.fleet_snapshot()
+    proc.db.commit()
+    assert _rows(proc, "SELECT alerts_last_5min FROM fleet_stats")[0][0] == 1

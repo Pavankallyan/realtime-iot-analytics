@@ -54,7 +54,7 @@ flowchart LR
 │   ├── processor.py       # TCP client: windows, aggregations, anomaly detection → SQLite
 │   ├── dashboard.py       # Streamlit: KPIs, gauges, time series, alert feed, health table
 │   └── dashboard_data.py  # dashboard queries/health logic (stdlib-only, unit tested)
-├── tests/                 # pytest suite (70 tests)
+├── tests/                 # pytest suite (72 tests)
 │   ├── test_detect.py     # z-score / flatline / offline / recovery detection
 │   ├── test_simulator.py  # signal models, fault injection, determinism
 │   ├── test_models.py     # fleet definition invariants
@@ -124,7 +124,7 @@ metrics.
 | z-score + heuristics | Same as a first line, Isolation Forest / autoencoder on windows as the second line |
 
 ## Tests and CI
-70 pytest tests, all in-process — no simulator, no sockets, no dashboard
+72 pytest tests, all in-process — no simulator, no sockets, no dashboard
 needed. The processor tests run against a temporary SQLite DB; the simulator
 tests use seeded, deterministic signals.
 

@@ -23,7 +23,7 @@ import sqlite3
 import sys
 import time
 from collections import defaultdict, deque
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -197,8 +197,13 @@ class Processor:
                 temps.append(last["temperature_c"])
             if last.get("power_w") is not None:
                 powers.append(last["power_w"])
+        # Stored ts values are ISO-8601 (now_iso), so compare against an ISO
+        # cutoff: SQLite's datetime('now') string ("YYYY-MM-DD HH:MM:SS")
+        # sorts before the 'T' in an ISO timestamp, which would count every
+        # alert from earlier today as inside the 5-minute window.
+        cutoff = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
         alerts_5min = self.db.execute(
-            "SELECT COUNT(*) FROM alerts WHERE ts >= datetime('now', '-5 minutes')"
+            "SELECT COUNT(*) FROM alerts WHERE ts >= ?", (cutoff,)
         ).fetchone()[0]
         self.db.execute(
             """INSERT INTO fleet_stats

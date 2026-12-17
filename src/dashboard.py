@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import sys
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pandas as pd
@@ -63,8 +64,10 @@ kpi[1].metric("Fleet power",
               f"{fleet['total_power_w'][0]:,.0f} W" if fleet['total_power_w'][0] else "—")
 kpi[2].metric("Avg temperature",
               f"{fleet['avg_temp_c'][0]:.1f} °C" if fleet['avg_temp_c'][0] else "—")
-alerts_5 = query("SELECT COUNT(*) AS n FROM alerts "
-                 "WHERE ts >= datetime('now', '-5 minutes')")["n"][0]
+# ISO cutoff to match the stored ISO timestamps (see dashboard_data.py).
+alert_cutoff = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
+alerts_5 = query("SELECT COUNT(*) AS n FROM alerts WHERE ts >= ?",
+                 (alert_cutoff,))["n"][0]
 kpi[3].metric("Alerts (5 min)", alerts_5,
               delta="attention needed" if alerts_5 else "all clear",
               delta_color="inverse" if alerts_5 else "normal")
