@@ -7,10 +7,8 @@ Run:
 
 from __future__ import annotations
 
-import sqlite3
 import sys
 import time
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pandas as pd
@@ -21,6 +19,7 @@ from plotly.subplots import make_subplots
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import config
+from src.dashboard_data import device_health_rows, gauge_range, load_recent_rows, query_rows
 from src.models import FLEET, METRIC_META
 
 st.set_page_config(page_title="IoT Fleet Monitor", layout="wide")
@@ -29,31 +28,19 @@ st.caption("Live smart-home sensor telemetry · simulated stream → rolling ana
 
 
 # -- data access -------------------------------------------------------------
+# Query/shaping logic lives in src/dashboard_data.py (stdlib-only, unit
+# tested); these wrappers just hand the dashboard DataFrames.
 def query(sql: str, params: tuple = ()) -> pd.DataFrame:
-    if not config.DB_PATH.exists():
-        return pd.DataFrame()
-    con = sqlite3.connect(f"file:{config.DB_PATH}?mode=ro", uri=True, timeout=10)
-    try:
-        return pd.read_sql(sql, con, params=params)
-    finally:
-        con.close()
+    return pd.DataFrame(query_rows(sql, params))
 
 
 def load_recent(device_id: str, minutes: int) -> pd.DataFrame:
-    df = query(
-        """SELECT ts, temperature_c, humidity_pct, power_w, vibration_g, is_anomaly
-           FROM readings WHERE device_id = ? ORDER BY ts DESC LIMIT 3000""",
-        (device_id,))
-    if df.empty:
-        return df
-    df["ts"] = pd.to_datetime(df["ts"], utc=True)
-    cutoff = datetime.now(timezone.utc) - timedelta(minutes=minutes)
-    return df[df["ts"] >= cutoff].sort_values("ts")
+    return pd.DataFrame(load_recent_rows(device_id, minutes))
 
 
 # -- sidebar ------------------------------------------------------------------
 st.sidebar.header("Controls")
-live = st.sidebar.checkbox("Live refresh", value=True)
+live = st.sidebar.checkbox("Live refresh", value=True, key="live_refresh")
 minutes = st.sidebar.slider("Chart window (minutes)", 2, 60,
                             config.DEFAULT_CHART_MINUTES)
 device_ids = [d.device_id for d in FLEET]
@@ -86,14 +73,6 @@ kpi[3].metric("Alerts (5 min)", alerts_5,
 st.subheader(f"Device: {selected}")
 
 
-def gauge_range(metric: str, df: pd.DataFrame) -> list:
-    """Sensible gauge bounds per metric from observed data."""
-    lo, hi = df[metric].min(), df[metric].max()
-    pad = max((hi - lo) * 0.2, 1e-6)
-    return [max(0, lo - pad) if metric != "temperature_c" else lo - pad,
-            hi + pad]
-
-
 df = load_recent(selected, minutes)
 profile = next(d for d in FLEET if d.device_id == selected)
 
@@ -110,7 +89,7 @@ else:
             mode="gauge+number",
             value=latest[m],
             title={"text": f"{meta['label']} ({meta['unit']})"},
-            gauge={"axis": {"range": gauge_range(m, df)},
+            gauge={"axis": {"range": gauge_range(m, df[m])},
                    "bar": {"color": "#4da3ff"}}))
         fig.update_layout(height=220, margin=dict(t=40, b=10, l=10, r=10))
         col.plotly_chart(fig, use_container_width=True)
@@ -169,28 +148,8 @@ with c1:
         st.dataframe(alerts, use_container_width=True, hide_index=True)
 with c2:
     st.subheader("Device health")
-    rows = []
-    for d in FLEET:
-        last = query("SELECT ts FROM readings WHERE device_id = ? "
-                     "ORDER BY ts DESC LIMIT 1", (d.device_id,))
-        if last.empty:
-            rows.append({"device": d.device_id, "status": "⚪ no data",
-                         "last seen": "—"})
-            continue
-        age = (datetime.now(timezone.utc)
-               - pd.to_datetime(last["ts"][0], utc=True)).total_seconds()
-        recent_alert = query(
-            "SELECT 1 FROM alerts WHERE device_id = ? AND ts >= datetime('now', '-5 minutes') LIMIT 1",
-            (d.device_id,))
-        if age > config.GAP_MULTIPLIER * config.TICK_INTERVAL_SEC:
-            status = "🔴 offline"
-        elif not recent_alert.empty:
-            status = "🟡 anomaly"
-        else:
-            status = "🟢 ok"
-        rows.append({"device": d.device_id, "status": status,
-                     "last seen": f"{age:.0f}s ago"})
-    st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+    st.dataframe(pd.DataFrame(device_health_rows()),
+                 use_container_width=True, hide_index=True)
 
 st.caption(f"Readings stored: {readings_now['n'][0]:,} · "
            f"DB: {config.DB_PATH.name} · simulated stream (see README for the "
