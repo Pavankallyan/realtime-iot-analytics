@@ -52,12 +52,14 @@ flowchart LR
 │   ├── models.py          # device fleet definition (8 smart-home devices)
 │   ├── simulator.py       # TCP server: realistic signals + fault injection
 │   ├── processor.py       # TCP client: windows, aggregations, anomaly detection → SQLite
-│   └── dashboard.py       # Streamlit: KPIs, gauges, time series, alert feed, health table
-├── tests/                 # pytest suite (56 tests)
+│   ├── dashboard.py       # Streamlit: KPIs, gauges, time series, alert feed, health table
+│   └── dashboard_data.py  # dashboard queries/health logic (stdlib-only, unit tested)
+├── tests/                 # pytest suite (70 tests)
 │   ├── test_detect.py     # z-score / flatline / offline / recovery detection
 │   ├── test_simulator.py  # signal models, fault injection, determinism
 │   ├── test_models.py     # fleet definition invariants
-│   └── test_store.py      # SQLite persistence: readings, alerts, fleet snapshots
+│   ├── test_store.py      # SQLite persistence: readings, alerts, fleet snapshots
+│   └── test_dashboard_data.py # dashboard queries, gauge ranges, device health
 ├── examples/
 │   └── ingest_session.py  # in-process spike → stuck → offline → recovery walkthrough
 └── data/                  # created at runtime (SQLite store, git-ignored)
@@ -122,7 +124,7 @@ metrics.
 | z-score + heuristics | Same as a first line, Isolation Forest / autoencoder on windows as the second line |
 
 ## Tests and CI
-56 pytest tests, all in-process — no simulator, no sockets, no dashboard
+70 pytest tests, all in-process — no simulator, no sockets, no dashboard
 needed. The processor tests run against a temporary SQLite DB; the simulator
 tests use seeded, deterministic signals.
 
@@ -137,6 +139,7 @@ python -m pytest -q  # same, without the compile step
 | `tests/test_simulator.py` | signal ranges, fault injection (spike/stuck/surge/dropout), determinism |
 | `tests/test_models.py` | fleet invariants: 8 devices, unique ids, per-type metrics, baselines |
 | `tests/test_store.py` | SQLite writes: readings, alerts, fleet snapshots, offline/recovery |
+| `tests/test_dashboard_data.py` | dashboard queries, recent-window filter, gauge ranges, health status |
 
 CI (`.github/workflows/ci.yml`) runs `py_compile` + `pytest` on every push
 and pull request (Python 3.11).
